@@ -1,0 +1,226 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  HOSPITAL
+  PATIENT
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  RESCHEDULED
+}
+
+enum EmergencyStatus {
+  REPORTED
+  AMBULANCE_DISPATCHED
+  PATIENT_PICKED
+  ADMITTED
+  RESOLVED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+}
+
+model User {
+  id         String   @id @default(uuid())
+  name       String
+  email      String   @unique
+  password   String
+  role       Role     @default(PATIENT)
+  phone      String?
+  hospitalId String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  hospital     Hospital?   @relation(fields: [hospitalId], references: [id])
+  hospitalAdminFor Hospital? @relation("HospitalAdmin")
+  appointments Appointment[]
+  prescriptions Prescription[]
+  medicalRecords MedicalRecord[]
+  emergencies  EmergencyEvent[]
+}
+
+model Hospital {
+  id                   String   @id @default(uuid())
+  name                 String   @unique
+  address              String
+  latitude             Float
+  longitude            Float
+  contactNumber        String
+  emergencyOpen        Boolean  @default(true)
+  totalBeds            Int
+  availableBeds        Int
+  icuAvailable         Int
+  emergencyBeds        Int
+  otAvailable          Int
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  hospitalAdminUserId  String?  @unique
+
+  hospitalAdmin User?       @relation("HospitalAdmin", fields: [hospitalAdminUserId], references: [id])
+  patients     User[]
+  departments   Department[]
+  doctors       Doctor[]
+  ambulances    Ambulance[]
+  appointments  Appointment[]
+  emergencies   EmergencyEvent[]
+  medicalRecords MedicalRecord[]
+}
+
+model Department {
+  id         String   @id @default(uuid())
+  name       String
+  hospitalId String
+  createdAt  DateTime @default(now())
+
+  hospital Hospital @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  doctors  Doctor[]
+  appointments Appointment[]
+
+  @@unique([hospitalId, name])
+}
+
+model Doctor {
+  id             String   @id @default(uuid())
+  name           String
+  specialization String
+  qualification  String?
+  experience     Int?
+  availableDays  String
+  timeSlots      String
+  isAvailable    Boolean  @default(true)
+  hospitalId     String
+  departmentId   String
+  createdAt      DateTime @default(now())
+
+  hospital   Hospital   @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  appointments Appointment[]
+  prescriptions Prescription[]
+}
+
+model Appointment {
+  id         String            @id @default(uuid())
+  patientId  String
+  hospitalId String
+  doctorId   String
+  departmentId String
+  date       DateTime
+  timeSlot   String
+  status     AppointmentStatus @default(PENDING)
+  createdAt  DateTime          @default(now())
+
+  patient    User       @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  hospital   Hospital   @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  doctor     Doctor     @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  prescriptions Prescription[]
+  payments Payment[]
+
+  @@unique([doctorId, date, timeSlot])
+}
+
+model Prescription {
+  id            String   @id @default(uuid())
+  appointmentId String
+  doctorId      String
+  patientId     String
+  medicine      String
+  dosage        String
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  doctor      Doctor     @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  patient     User       @relation(fields: [patientId], references: [id], onDelete: Cascade)
+}
+
+model MedicalRecord {
+  id              String   @id @default(uuid())
+  patientId       String
+  hospitalId      String
+  diagnosis       String
+  testReports     String?
+  treatmentDetails String?
+  createdAt       DateTime @default(now())
+
+  patient   User     @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  hospital  Hospital @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+}
+
+model Payment {
+  id            String        @id @default(uuid())
+  appointmentId String
+  amount        Float
+  method        String
+  status        PaymentStatus @default(PENDING)
+  createdAt     DateTime      @default(now())
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+}
+
+model Ambulance {
+  id          String          @id @default(uuid())
+  vehicleNo   String
+  driverName  String
+  driverPhone String
+  status      String @default("AVAILABLE")
+  latitude    Float?
+  longitude   Float?
+  hospitalId  String
+
+  hospital Hospital @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  emergencies EmergencyEvent[]
+
+  @@unique([hospitalId, vehicleNo])
+}
+
+model EmergencyEvent {
+  id                 String          @id @default(uuid())
+  triggerType        String
+  reportedBy         String
+  patientName        String?
+  emergencyType      String
+  latitude           Float
+  longitude          Float
+  address            String?
+  assignedHospitalId String?
+  assignedAmbulanceId String?
+  status             EmergencyStatus @default(REPORTED)
+  doctorAssigned     String?
+  notes              String?
+  reportedAt         DateTime        @default(now())
+  dispatchedAt       DateTime?
+  pickedUpAt         DateTime?
+  admittedAt         DateTime?
+  resolvedAt         DateTime?
+
+  reportedByUserId String?
+  reportedByUser   User?      @relation(fields: [reportedByUserId], references: [id])
+  assignedHospital Hospital?  @relation(fields: [assignedHospitalId], references: [id])
+  assignedAmbulance Ambulance? @relation(fields: [assignedAmbulanceId], references: [id])
+
+  @@index([status, reportedAt])
+}
+
+model SystemLog {
+  id          String    @id @default(uuid())
+  level       String
+  message     String
+  metadata    Json?
+  createdAt   DateTime  @default(now())
+}
